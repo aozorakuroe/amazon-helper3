@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Amazon出品統合補助ツール</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/quagga/0.12.1/quagga.min.js"></script>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    margin: 0;
+    padding: 20px;
+    background: #f9f9f9;
+  }
+  h2 {
+    text-align: center;
+    color: #333;
+  }
+  .container {
+    display: flex;
+    justify-content: space-around;
+    flex-wrap: wrap;
+  }
+  .section {
+    border-radius: 10px;
+    padding: 20px;
+    width: 45%;
+    min-width: 300px;
+    box-shadow: 0 0 10px rgba(0,0,0,0.2);
+    margin: 10px;
+  }
+  .section h3 {
+    text-align: center;
+    color: #fff;
+    padding: 10px;
+    border-radius: 5px;
+  }
+  #imageSection { background-color: #4da6ff; color: #fff; }
+  #amazonSection { background-color: #4dff88; color: #333; }
+
+  input, button, select {
+    display: block;
+    margin: 15px auto;
+    padding: 12px 20px;
+    font-size: 18px;
+    border-radius: 5px;
+  }
+  button {
+    background-color: #ff9933;
+    border: none;
+    color: #fff;
+    cursor: pointer;
+  }
+  button:hover {
+    background-color: #e68a00;
+  }
+  a {
+    display: block;
+    margin: 15px auto;
+    padding: 12px 20px;
+    text-align: center;
+    font-size: 18px;
+    background-color: #33ccff;
+    color: #fff;
+    text-decoration: none;
+    border-radius: 5px;
+  }
+  a:hover {
+    background-color: #0099cc;
+  }
+  pre {
+    background-color: #fff;
+    padding: 10px;
+    overflow-x: auto;
+    font-size: 16px;
+  }
+</style>
+</head>
+<body>
+<h2>Amazon出品統合補助ツール</h2>
+
+<div class="container">
+  <!-- 画像からCSV作成 -->
+  <div class="section" id="imageSection">
+    <h3>画像からCSV作成</h3>
+    <input type="file" id="imageFile" accept="image/*">
+    <button id="readImageBtn">画像読み取り & CSV作成</button>
+    <a id="downloadLink" style="display:none;">CSVをダウンロード</a>
+    <pre id="logImage"></pre>
+  </div>
+
+  <!-- CSV読み込み & Amazon補助 -->
+  <div class="section" id="amazonSection">
+    <h3>Amazon出品補助</h3>
+    <input type="file" id="csvFile" accept=".csv">
+    <select id="itemSelect" style="display:none;"></select>
+    <button id="fillBtn" style="display:none;">自動入力</button>
+    <pre id="logAmazon"></pre>
+  </div>
+</div>
+
+<script>
+const price = 100;
+const condition = "中古可";
+const shipping = "本の配送方法";
+
+let csvData = [];
+
+// 画像からCSV作成
+document.getElementById('readImageBtn').addEventListener('click', () => {
+  const file = document.getElementById('imageFile').files[0];
+  if(!file){ alert("画像を選択してください"); return; }
+
+  const reader = new FileReader();
+  reader.onload = function(e){
+    const img = new Image();
+    img.src = e.target.result;
+    img.onload = function(){
+      Quagga.decodeSingle({
+        src: img.src,
+        numOfWorkers:0,
+        inputStream: {size:800},
+        decoder: {readers:["ean_reader"]}
+      }, function(result){
+        if(result && result.codeResult){
+          const jan = "'" + result.codeResult.code; // 文字列扱い
+          document.getElementById('logImage').textContent = `読み取ったJANコード: ${jan}\n`;
+
+          let csvContent = "JANコード,価格,コンディション,発送方法\n";
+          csvContent += `${jan},${price},${condition},${shipping}\n`;
+
+          const blob = new Blob(["\uFEFF" + csvContent], {type: "text/csv;charset=utf-8"});
+          const url = URL.createObjectURL(blob);
+          const link = document.getElementById("downloadLink");
+          link.href = url;
+          link.download = "amazon_list.csv";
+          link.style.display = "block";
+          link.textContent = "CSVをダウンロード";
+        } else {
+          alert("バーコードが読み取れませんでした");
+        }
+      });
+    }
+  };
+  reader.readAsDataURL(file);
+});
+
+// CSV読み込み & Amazon補助
+document.getElementById('csvFile').addEventListener('change', function(e){
+  const file = e.target.files[0];
+  if(!file){ alert("CSVを選択してください"); return; }
+
+  const reader = new FileReader();
+  reader.onload = function(evt){
+    const lines = evt.target.result.split("\n").filter(line => line.trim() !== "");
+    const headers = lines[0].split(",");
+    csvData = lines.slice(1).map(line => {
+      const cols = line.split(",");
+      let obj = {};
+      headers.forEach((h,i)=>obj[h]=cols[i]);
+      return obj;
+    });
+
+    const select = document.getElementById('itemSelect');
+    select.innerHTML = "";
+    csvData.forEach((item,i)=>{
+      select.innerHTML += `<option value="${i}">${item["JANコード"]}</option>`;
+    });
+    select.style.display = "block";
+    document.getElementById('fillBtn').style.display = "block";
+    document.getElementById('logAmazon').textContent = "CSV読み込み完了。自動入力する商品を選択してください。";
+  };
+  reader.readAsText(file, "UTF-8");
+});
+
+document.getElementById('fillBtn').addEventListener('click', function(){
+  const index = document.getElementById('itemSelect').value;
+  const item = csvData[index];
+  if(!item){ alert("商品を選択してください"); return; }
+
+  // ここからAmazonのフォームに値を入れる
+  // 実際のAmazonフォームのidやnameに合わせて修正する必要があります
+  try {
+    document.querySelector('input[name="product-id"]').value = item["JANコード"];
+    document.querySelector('input[name="price"]').value = item["価格"];
+    document.querySelector('select[name="condition"]').value = item["コンディション"];
+    document.querySelector('select[name="shipping-method"]').value = item["発送方法"];
+    document.getElementById('logAmazon').textContent = "自動入力完了。最後に出品ボタンを押してください。";
+  } catch(e){
+    document.getElementById('logAmazon').textContent = "自動入力に失敗しました。Amazonのフォーム構造を確認してください。";
+  }
+});
+</script>
+</body>
+</html>
